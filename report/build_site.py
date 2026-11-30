@@ -875,9 +875,6 @@ def _futures_rows(pm: Premarket) -> list[str]:
     return rows
 
 
-_NEXT_DAY_UNKNOWN = "米国市場の取引はこれから（日本時間23:30〜翌朝6:00）。明朝8:30の更新で反映されます"
-
-
 def _environment_block(
     pm: Premarket | None, latest_prediction_date: date | None, market_gaps: dict[date, float] | None = None
 ) -> str:
@@ -886,42 +883,38 @@ def _environment_block(
     最新レポートの予測日以前が対象日の値（対象日が過ぎた値）も隠さず、「参考」と明記して残す。
     （翌営業日向けの「未確定」欄は、常に未確定で情報がないため出さない。2026-11-30）
     """
+    if pm is None:
+        return ""  # 環境認識の値が無いときは、「未確定」だけの欄を出さず、ブロックごと省く（2026-11-30）
     rows = []
-    if pm is not None:
-        is_current = latest_prediction_date is None or pm.for_date > latest_prediction_date
-        sub_title = (
-            f"{pm.for_date.isoformat()} 寄り付き前 ／ 売買の助言ではありません"
-            if is_current
-            else f"{pm.for_date.isoformat()} 寄り付き前の値（対象日は過ぎています・参考） ／ 売買の助言ではありません"
+    is_current = latest_prediction_date is None or pm.for_date > latest_prediction_date
+    sub_title = (
+        f"{pm.for_date.isoformat()} 寄り付き前 ／ 売買の助言ではありません"
+        if is_current
+        else f"{pm.for_date.isoformat()} 寄り付き前の値（対象日は過ぎています・参考） ／ 売買の助言ではありません"
+    )
+    rows += [
+        _env_row(
+            "米国（S&P500）前日比",
+            color_deltas(html.escape(f"{pm.us_return * 100:+.2f}%")),
+            "fact", "事実", f"Yahoo Finance ^GSPC・{pm.us_date.isoformat()} 終値",
+        ),
+        _env_row(
+            "想定ギャップの目安（日本株全体の平均）",
+            color_deltas(html.escape(f"約{pm.expected_gap * 100:+.1f}%")),
+            "guess", "推測", f"傾き{pm.slope:.2f}×米国前日比・直近{pm.n_fit}営業日の回帰",
+        ),
+    ]
+    if pm.direction_acc is not None and pm.corr is not None and pm.mae is not None and pm.mae_zero is not None:
+        accuracy = (
+            f"方向一致 {pm.direction_acc * 100:.0f}%・相関 {pm.corr:.2f}・平均誤差 {pm.mae * 100:.2f}%"
+            f"（常に0と予測した場合 {pm.mae_zero * 100:.2f}%）"
         )
-        rows += [
-            _env_row(
-                "米国（S&P500）前日比",
-                color_deltas(html.escape(f"{pm.us_return * 100:+.2f}%")),
-                "fact", "事実", f"Yahoo Finance ^GSPC・{pm.us_date.isoformat()} 終値",
-            ),
-            _env_row(
-                "想定ギャップの目安（日本株全体の平均）",
-                color_deltas(html.escape(f"約{pm.expected_gap * 100:+.1f}%")),
-                "guess", "推測", f"傾き{pm.slope:.2f}×米国前日比・直近{pm.n_fit}営業日の回帰",
-            ),
-        ]
-        if pm.direction_acc is not None and pm.corr is not None and pm.mae is not None and pm.mae_zero is not None:
-            accuracy = (
-                f"方向一致 {pm.direction_acc * 100:.0f}%・相関 {pm.corr:.2f}・平均誤差 {pm.mae * 100:.2f}%"
-                f"（常に0と予測した場合 {pm.mae_zero * 100:.2f}%）"
-            )
-            src = f"{pm.eval_start}〜{pm.eval_end}（{pm.eval_n}日、各日をその日より前のデータだけで予測）"
-            rows.append(_env_row("過去の精度", html.escape(accuracy), "fact", "事実（過去の検証）", src, small=True))
-        else:
-            rows.append(_env_row("過去の精度", "不明", "unknown", "不明", "検証に必要なデータが足りません"))
-        rows += _futures_rows(pm)
-        rows.append(_actual_gap_row(pm, market_gaps))
+        src = f"{pm.eval_start}〜{pm.eval_end}（{pm.eval_n}日、各日をその日より前のデータだけで予測）"
+        rows.append(_env_row("過去の精度", html.escape(accuracy), "fact", "事実（過去の検証）", src, small=True))
     else:
-        sub_title = "売買の助言ではありません"
-        rows.append(
-            _env_row("想定ギャップの目安（日本株全体の平均）", "未確定", "unknown", "未確定", _NEXT_DAY_UNKNOWN)
-        )
+        rows.append(_env_row("過去の精度", "不明", "unknown", "不明", "検証に必要なデータが足りません"))
+    rows += _futures_rows(pm)
+    rows.append(_actual_gap_row(pm, market_gaps))
     return (
         f'<section class="env"><div class="env-head"><span class="env-title">環境認識（目安）</span>'
         f'<span class="env-sub">{html.escape(sub_title)}</span></div>'

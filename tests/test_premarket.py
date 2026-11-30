@@ -189,12 +189,12 @@ def test_site_negative_gap_uses_down_color(tmp_path):
     assert '約<span style="color:var(--down)">-0.7%</span>' in page
 
 
-def test_site_without_premarket_shows_unknown_with_reason(tmp_path):
+def test_site_without_premarket_omits_environment_block(tmp_path):
+    # 環境認識の値が無いときは、「未確定」だけの欄を出さず、ブロックごと省く（2026-11-30）
     page = _page(tmp_path, None)
-    assert '<span class="env-sub">売買の助言ではありません</span>' in page
-    assert "米国市場の取引はこれから（日本時間23:30〜翌朝6:00）。明朝8:30の更新で反映されます" in page
-    assert "米国（S&amp;P500）前日比" not in page and '<span class="tag fact">事実</span>' not in page
-    assert '<span class="tag unknown">未確定</span>' in page
+    assert "環境認識（目安）" not in page
+    assert "米国市場の取引はこれから" not in page
+    assert '<span class="tag unknown">未確定</span>' not in page
 
 
 def test_site_keeps_past_target_day_values_with_reference_label_without_next_day_row(tmp_path):
