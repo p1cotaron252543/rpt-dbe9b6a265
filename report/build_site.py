@@ -884,7 +884,7 @@ def _environment_block(
     """寄り前の環境認識（目安）。事実・推測・不明を区別し、出所と基準日を付ける。
 
     最新レポートの予測日以前が対象日の値（対象日が過ぎた値）も隠さず、「参考」と明記して残す。
-    その場合は、翌営業日向けの欄を「不明（理由）」として別に出す。
+    （翌営業日向けの「未確定」欄は、常に未確定で情報がないため出さない。2026-11-30）
     """
     rows = []
     if pm is not None:
@@ -917,8 +917,6 @@ def _environment_block(
             rows.append(_env_row("過去の精度", "不明", "unknown", "不明", "検証に必要なデータが足りません"))
         rows += _futures_rows(pm)
         rows.append(_actual_gap_row(pm, market_gaps))
-        if not is_current:
-            rows.append(_env_row("翌営業日向けの想定ギャップ", "未確定", "unknown", "未確定", _NEXT_DAY_UNKNOWN))
     else:
         sub_title = "売買の助言ではありません"
         rows.append(
