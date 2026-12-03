@@ -9,6 +9,10 @@
     銘柄ごとの行（▲▼・銘柄名・買い/売り・コード・件数・損益・損益の大きさを示す棒）が出る。利益の大きい順。
     棒は中央から、利益は右（青）・損失は左（橙）。長さはその日の損益の絶対値の最大を50%とする。
     同じ日をもう一度タップすると閉じる。JSなしでは、内訳を全日ぶん開いた状態で表示する。
+月の銘柄別まとめ（2026-12-03承認・案4）:
+    各月のカレンダーの下に、銘柄コードごとに買い・売りと全日を合算した損益を、損益の大きい順（同値はコード順）に出す。
+    チップ: 勝ち銘柄（合計>0）・負け銘柄（合計<0）・取引した銘柄の数。各行の補足は「買い+x・売り+y（N件）」（買い→売りの順、あるものだけ）。
+    銘柄別の合計は、その月の内訳のある日の損益の合計と一致する。内訳のない日がある月は、その旨を注記する。
 """
 
 import calendar
@@ -63,6 +67,55 @@ def _detail_html(day: str, info: dict) -> str:
         f'<div class="day-detail" data-date="{day}"><div class="dh"><b>{d.month}/{d.day}({WEEKDAYS[d.weekday()]}) '
         f'<span class="{_cls(info["pnl"])}">{html.escape(fmt_signed(info["pnl"]))}円</span></b>'
         f'<span>返済{info["trades"]}件</span></div>{rows}</div>'
+    )
+
+
+def month_stock_summary(days: dict[str, dict], year: int, month: int) -> dict:
+    """その月の銘柄別まとめ。{"stocks": [...損益の大きい順], "win": 勝ち銘柄数, "loss": 負け銘柄数, "count": 銘柄数, "partial": 内訳のない日があるか}"""
+    by: dict[str, dict] = {}
+    partial = False
+    for k, v in sorted(days.items()):
+        d = date.fromisoformat(k)
+        if (d.year, d.month) != (year, month):
+            continue
+        if not v.get("stocks"):
+            partial = True
+            continue
+        for x in v["stocks"]:
+            cur = by.setdefault(x["code"], {"code": x["code"], "name": x["name"], "pnl": 0, "n": 0, "sides": {}})
+            cur["name"] = x["name"]  # 最新の日の名前
+            cur["pnl"] += x["pnl"]
+            cur["n"] += x["n"]
+            cur["sides"][x["side"]] = cur["sides"].get(x["side"], 0) + x["pnl"]
+    stocks = sorted(by.values(), key=lambda x: (-x["pnl"], x["code"]))
+    return {
+        "stocks": stocks,
+        "win": sum(1 for x in stocks if x["pnl"] > 0),
+        "loss": sum(1 for x in stocks if x["pnl"] < 0),
+        "count": len(stocks),
+        "partial": partial,
+    }
+
+
+def _stock_summary_html(days: dict[str, dict], year: int, month: int) -> str:
+    sm = month_stock_summary(days, year, month)
+    if not sm["stocks"]:
+        return ""
+    rows = ""
+    for x in sm["stocks"]:
+        parts = [f"{side}{fmt_signed(x['sides'][side])}" for side in ("買い", "売り", "その他") if side in x["sides"]]
+        rows += (
+            f'<div class="st-row"><div class="st-top"><span class="mk {_cls(x["pnl"])}">{_mark(x["pnl"])}</span>'
+            f'<div class="nm"><b>{html.escape(x["name"])}</b>'
+            f'<small>{html.escape(x["code"])}・{html.escape("・".join(parts))}（{x["n"]}件）</small></div>'
+            f'<span class="amt {_cls(x["pnl"])}">{html.escape(fmt_signed(x["pnl"]))}円</span></div></div>'
+        )
+    note = '<p class="cal-hint2">※銘柄別の内訳がある日だけの集計です。</p>' if sm["partial"] else ""
+    return (
+        '<div class="mon-stocks"><div class="sec">この月の銘柄別（損益の大きい順）</div>'
+        f'<div class="chips"><span class="chip">勝ち銘柄 <b class="plus">{sm["win"]}</b></span>'
+        f'<span class="chip">負け銘柄 <b class="minus">{sm["loss"]}</b></span>'
+        f'<span class="chip">取引した銘柄 <b>{sm["count"]}</b></span></div>{rows}{note}</div>'
     )
 
 
@@ -125,7 +178,7 @@ def _month_html(days: dict[str, dict], year: int, month: int, active: bool) -> s
     return (
         f'<div class="cal-month{" active" if active else ""}" data-month="{year}-{month:02d}">'
         f'<h3 class="cal-title">{year}年{month}月</h3>{summary}'
-        f'<table class="cal-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>{details_html}</div>'
+        f'<table class="cal-table"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>{details_html}{_stock_summary_html(days, year, month)}</div>'
     )
 
 
@@ -187,6 +240,12 @@ CAL_STYLE = """
 .pnl-cal .st-top .amt { font-weight: 800; font-size: 0.92rem; white-space: nowrap; }
 .pnl-cal .tag { font-size: 0.66rem; font-weight: 800; padding: 1px 7px; border-radius: 999px; margin-left: 4px; }
 .pnl-cal .tag.b { background: var(--buy-bg); color: var(--buy-text); } .pnl-cal .tag.s { background: var(--sell-bg); color: var(--sell-text); } .pnl-cal .tag.o { background: var(--idle-bg); color: var(--idle); }
+.pnl-cal .mon-stocks { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--border); }
+.pnl-cal .sec { font-size: 0.78rem; font-weight: 700; color: var(--text-muted); margin: 0 0 6px; }
+.pnl-cal .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
+.pnl-cal .chip { font-size: 0.72rem; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); }
+.pnl-cal .chip b { color: var(--text); }
+.pnl-cal .cal-hint2 { margin: 6px 0 0; font-size: 0.7rem; color: var(--text-muted); }
 .pnl-cal .bar { position: relative; height: 6px; background: var(--surface-2); border-radius: 3px; margin-top: 5px; }
 .pnl-cal .bar i { position: absolute; top: 0; height: 6px; border-radius: 3px; }
 .pnl-cal .bar .c { position: absolute; left: 50%; top: -2px; width: 1px; height: 10px; background: var(--text-muted); }

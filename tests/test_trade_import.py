@@ -188,3 +188,36 @@ def test_site_includes_tap_script_for_details(tmp_path):
     save_daily_pnl(tmp_path / "trades" / "daily_pnl.json", parse_daily_pnl(STOCK_CSV))
     page = build_index(reports, tmp_path / "docs", "t").read_text(encoding="utf-8")
     assert "day-detail" in page and "classList.add('js')" in page and ".pnl-cal.js .day-detail" in page
+
+
+# ---- 月の銘柄別まとめ（2026-12-03承認・案4）。手計算: 架空A=買い+1,500+売り+200=+1,700(3件)、架空B=買い−100+売り−300=−400(2件) ----
+def test_month_stock_summary_hand_calc():
+    from report.pnl_calendar import month_stock_summary
+    d = parse_daily_pnl(STOCK_CSV)
+    sm = month_stock_summary(d, 2030, 1)
+    assert [(x["code"], x["pnl"], x["n"]) for x in sm["stocks"]] == [("1001", 1700, 3), ("1002", -400, 2)]  # 損益の大きい順
+    assert sm["stocks"][0]["sides"] == {"買い": 1500, "売り": 200} and sm["stocks"][1]["sides"] == {"売り": -300, "買い": -100}
+    assert (sm["win"], sm["loss"], sm["count"], sm["partial"]) == (1, 1, 2, False)
+    assert sum(x["pnl"] for x in sm["stocks"]) == month_summary(d, 2030, 1)["total"] == 1300  # 銘柄別の合計=月の合計
+    assert month_stock_summary(d, 2030, 2)["stocks"] == []  # 他の月は空
+
+
+def test_month_stock_summary_zero_total_and_partial_days():
+    from report.pnl_calendar import month_stock_summary
+    d = {
+        "2030-01-07": {"pnl": 100, "trades": 1, "stocks": [{"code": "1", "name": "A", "side": "買い", "pnl": 100, "n": 1}]},
+        "2030-01-08": {"pnl": -100, "trades": 1, "stocks": [{"code": "1", "name": "A", "side": "売り", "pnl": -100, "n": 1}]},
+        "2030-01-09": {"pnl": 50, "trades": 1},  # 内訳のない古い日
+    }
+    sm = month_stock_summary(d, 2030, 1)
+    assert sm["stocks"][0]["pnl"] == 0 and (sm["win"], sm["loss"], sm["count"], sm["partial"]) == (0, 0, 1, True)  # 合計0は勝ちでも負けでもない
+
+
+def test_month_stock_summary_html():
+    h = render_calendar(parse_daily_pnl(STOCK_CSV))
+    assert "この月の銘柄別（損益の大きい順）" in h
+    assert '勝ち銘柄 <b class="plus">1</b>' in h and '負け銘柄 <b class="minus">1</b>' in h and '取引した銘柄 <b>2</b>' in h
+    assert "1001・買い+1,500・売り+200（3件）" in h and "1002・買い−100・売り−300（2件）" in h
+    assert "+1,700円" in h and "−400円" in h and "内訳がある日だけの集計" not in h
+    old = {"2030-01-07": {"pnl": 5, "trades": 1}}
+    assert "この月の銘柄別" not in render_calendar(old)  # 内訳が無ければ出さない
