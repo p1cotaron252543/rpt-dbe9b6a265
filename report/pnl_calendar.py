@@ -13,6 +13,7 @@
     各月のカレンダーの下に、銘柄コードごとに買い・売りと全日を合算した損益を、損益の大きい順（同値はコード順）に出す。
     チップ: 勝ち銘柄（合計>0）・負け銘柄（合計<0）・取引した銘柄の数。各行の補足は「買い+x・売り+y（N件）」（買い→売りの順、あるものだけ）。
     銘柄別の合計は、その月の内訳のある日の損益の合計と一致する。内訳のない日がある月は、その旨を注記する。
+    銘柄が11件以上のときは、上位5件・下位5件だけ見せ、真ん中の銘柄は「ほかのN銘柄を見る」で開閉する（2026-12-03承認）。10件以下は全件表示。
 """
 
 import calendar
@@ -20,6 +21,7 @@ import html
 from datetime import date, timedelta
 
 WEEKDAYS = "月火水木金土日"
+TOP_BOTTOM = 5  # 月の銘柄別まとめで、常に見せる上位・下位の件数
 
 
 def fmt_signed(v: int) -> str:
@@ -101,15 +103,25 @@ def _stock_summary_html(days: dict[str, dict], year: int, month: int) -> str:
     sm = month_stock_summary(days, year, month)
     if not sm["stocks"]:
         return ""
-    rows = ""
-    for x in sm["stocks"]:
+    def row_html(x: dict) -> str:
         parts = [f"{side}{fmt_signed(x['sides'][side])}" for side in ("買い", "売り", "その他") if side in x["sides"]]
-        rows += (
+        return (
             f'<div class="st-row"><div class="st-top"><span class="mk {_cls(x["pnl"])}">{_mark(x["pnl"])}</span>'
             f'<div class="nm"><b>{html.escape(x["name"])}</b>'
             f'<small>{html.escape(x["code"])}・{html.escape("・".join(parts))}（{x["n"]}件）</small></div>'
             f'<span class="amt {_cls(x["pnl"])}">{html.escape(fmt_signed(x["pnl"]))}円</span></div></div>'
         )
+
+    stocks = sm["stocks"]
+    if len(stocks) > 2 * TOP_BOTTOM:  # 上位・下位だけ見せ、真ん中は開閉にする
+        mid = stocks[TOP_BOTTOM:-TOP_BOTTOM]
+        rows = (
+            "".join(row_html(x) for x in stocks[:TOP_BOTTOM])
+            + f'<details class="mid-stocks"><summary>ほかの{len(mid)}銘柄を見る</summary>{"".join(row_html(x) for x in mid)}</details>'
+            + "".join(row_html(x) for x in stocks[-TOP_BOTTOM:])
+        )
+    else:
+        rows = "".join(row_html(x) for x in stocks)
     note = '<p class="cal-hint2">※銘柄別の内訳がある日だけの集計です。</p>' if sm["partial"] else ""
     return (
         '<div class="mon-stocks"><div class="sec">この月の銘柄別（損益の大きい順）</div>'
@@ -245,6 +257,9 @@ CAL_STYLE = """
 .pnl-cal .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 4px; }
 .pnl-cal .chip { font-size: 0.72rem; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-muted); }
 .pnl-cal .chip b { color: var(--text); }
+.pnl-cal .mid-stocks summary { cursor: pointer; list-style: none; font-size: 0.78rem; font-weight: 700; color: var(--accent); padding: 8px 0 6px; border-top: 1px solid var(--border); }
+.pnl-cal .mid-stocks summary::-webkit-details-marker { display: none; }
+.pnl-cal .mid-stocks summary::before { content: "▸ "; } .pnl-cal .mid-stocks[open] summary::before { content: "▾ "; }
 .pnl-cal .cal-hint2 { margin: 6px 0 0; font-size: 0.7rem; color: var(--text-muted); }
 .pnl-cal .bar { position: relative; height: 6px; background: var(--surface-2); border-radius: 3px; margin-top: 5px; }
 .pnl-cal .bar i { position: absolute; top: 0; height: 6px; border-radius: 3px; }

@@ -268,3 +268,17 @@ def test_stage_b_sell_example_lines():
     assert lines[2].startswith("補足: 日中の最大含み益+1.98%・最大含み損-0.28%（始値を基準、日足から。どちらが先かは分かりません）")
     assert "方向の的中率（予測日終値比）では外れ扱いです" in lines[2]  # 3,931 > 予測日終値3,858.9
     assert it.note == "寄りのギャップで予測日終値比は逆方向"
+
+
+def test_site_previous_rows_are_aligned_between_sides(tmp_path):
+    # 買い4件・売り1件 → 行数は多い方（4）に合わせる。前営業日のブロックは「見出し+チップ+4行=6行」を左右で同じ行に配置する
+    # 結果・成績タブの各側の行数: 見出し1+前営業日6+成績・不成立・外れ3 = 10（候補カードの行は無い）
+    page = _page(tmp_path)
+    res = page.split('id="res-buy"')[1]
+    buy_part, sell_part = res.split('id="res-sell"')[0], res.split('id="res-sell"')[1]
+    for part in (buy_part, sell_part):
+        assert '<div class="slot prevslot" style="--prev-rows: 6">' in part
+    assert 'part-results" id="res-buy" style="--span: 10"' in page and 'part-results" id="res-sell" style="--span: 10"' in page
+    # 今日の予想タブ（候補だけ）には、前営業日の行そろえは付かない
+    fc = page.split('id="side-buy"')[1].split('id="side-sell"')[0]
+    assert "prevslot" not in fc

@@ -221,3 +221,27 @@ def test_month_stock_summary_html():
     assert "+1,700円" in h and "−400円" in h and "内訳がある日だけの集計" not in h
     old = {"2030-01-07": {"pnl": 5, "trades": 1}}
     assert "この月の銘柄別" not in render_calendar(old)  # 内訳が無ければ出さない
+
+
+def _many_stocks(n):  # 架空の銘柄コード 1..n。損益は大きい順に n*100, (n-1)*100, ... 100
+    stocks = [{"code": f"{i:04d}", "name": f"架空{i}", "side": "買い", "pnl": i * 100, "n": 1} for i in range(1, n + 1)]
+    return {"2030-01-07": {"pnl": sum(s["pnl"] for s in stocks), "trades": n, "stocks": stocks}}
+
+
+def test_month_summary_collapses_middle_when_more_than_ten():
+    # 12銘柄: 上位5（架空12〜8）・下位5（架空5〜1）を常に表示、真ん中の2銘柄（架空7・6）は開閉
+    h = render_calendar(_many_stocks(12))
+    mon = h[h.index('class="mon-stocks"'):]
+    assert "ほかの2銘柄を見る" in mon and mon.count('<details class="mid-stocks">') == 1
+    inside = mon[mon.index('<details class="mid-stocks">'):mon.index("</details>")]
+    assert "架空7" in inside and "架空6" in inside and "架空8" not in inside and "架空5" not in inside
+    order = [mon.index(f"架空{i}<") if f"架空{i}<" in mon else -1 for i in (12, 8, 7, 6, 5, 1)]
+    assert order == sorted(order) and -1 not in order  # 上位 → 開閉の中 → 下位 の順
+
+
+def test_month_summary_shows_all_when_ten_or_fewer():
+    for n in (10, 3):
+        h = render_calendar(_many_stocks(n))
+        assert "mid-stocks" not in h.replace(".pnl-cal .mid-stocks", "") .split('class="mon-stocks"')[1] and f"架空{n}" in h
+    h11 = render_calendar(_many_stocks(11))
+    assert "ほかの1銘柄を見る" in h11  # 11件からは開閉（真ん中=1件）

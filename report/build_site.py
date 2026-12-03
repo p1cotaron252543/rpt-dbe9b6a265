@@ -488,7 +488,11 @@ details.day-row > .report { padding: 14px; background: var(--bg); border-top: 1p
   /* 買い/売りの各ブロック（見出し・前営業日・成績・履歴・候補）を同じ行に揃える */
   .sides { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 22px; }
   /* 上5ブロック＋候補カード5行 = 10行。カードも順位ごとに左右で同じ高さにする */
-  .sides > .side.paired { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span 10; grid-template-rows: subgrid; row-gap: 0; }
+  .sides > .side.paired { display: grid; grid-template-columns: minmax(0, 1fr); grid-row: span var(--span, 10); grid-template-rows: subgrid; row-gap: 0; }
+  /* 前営業日の結果も、見出し・的中のチップ・各銘柄の行を左右で同じ行にそろえる（行数は左右の多い方に合わせる） */
+  .side.paired > .slot.prevslot { display: grid; grid-template-rows: subgrid; grid-row: span var(--prev-rows, 1); }
+  .side.paired > .slot.prevslot > .prev { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: subgrid; grid-row: 1 / -1; }
+  .side.paired > .slot.prevslot > .prev > .prev-list { display: contents; }
   .side.paired > .slot.cards { grid-row: span 5; display: grid; grid-template-rows: subgrid; row-gap: 10px; }
   .side.paired > .slot.cards > .card-grid { display: contents; }
   .side.paired > .slot.cards > .empty-msg { grid-row: 1; }
@@ -983,8 +987,10 @@ def _side_section(
     missed: list[ParsedMiss] | None = None,
     previous: ParsedPrevious | None = None,
     part: str = "all",
+    prev_rows: int = 0,
 ) -> str:
-    """part: "all"（履歴の日別表示）/ "forecast"（今日の予想タブ: 候補だけ）/ "results"（結果・成績タブ: 前営業日の結果・成績・履歴）。"""
+    """prev_rows: 前営業日の結果の行数（買い・売りの多い方）。左右の行をそろえるために使う（2026-12-03）。
+    part: "all"（履歴の日別表示）/ "forecast"（今日の予想タブ: 候補だけ）/ "results"（結果・成績タブ: 前営業日の結果・成績・履歴）。"""
     sub = f"TOP{len(candidates)}" if candidates and part != "results" else ""
     sub_html = f'<span class="side-sub">{sub}</span>' if sub else ""
     # 各ブロックを固定スロットに入れ、買い/売りで行位置を揃える（空でもスロットは常に6個）
@@ -1002,11 +1008,18 @@ def _side_section(
             parts.append(f'<div class="card-grid">{cards}</div>')
         else:
             parts.append('<p class="empty-msg">本日は基準を満たす候補がありませんでした。</p>')
+    # 前営業日の結果は、見出し・チップ・各行（=2+行数）を、買い/売りで同じ行にそろえる。全体の行数もそろえる。
+    has_prev = part in ("all", "results") and prev_rows > 0
+    prev_span = 2 + prev_rows if has_prev else 1
     slots = "".join(
-        f'<div class="slot{" cards" if has_cards and i == len(parts) - 1 else ""}">{p}</div>' for i, p in enumerate(parts)
+        f'<div class="slot{" cards" if has_cards and i == len(parts) - 1 else ""}{" prevslot" if has_prev and i == 1 else ""}"'
+        + (f' style="--prev-rows: {prev_span}"' if has_prev and i == 1 else "")
+        + f">{p}</div>"
+        for i, p in enumerate(parts)
     )
+    span = (len(parts) - (1 if has_cards else 0)) + (prev_span - 1) + (5 if has_cards else 0)
     id_attr = f' id="side-{side}"' if anchor and part != "results" else (f' id="res-{side}"' if anchor else "")
-    return f'<section class="side paired {side} part-{part}"{id_attr}>{slots}</section>'
+    return f'<section class="side paired {side} part-{part}"{id_attr} style="--span: {span}">{slots}</section>'
 
 
 def _experiment_block(parsed: ParsedReport, part: str = "forecast") -> str:
@@ -1046,15 +1059,19 @@ def _render_report(
     parsed: ParsedReport, latest: bool = False, fset: ForecastSet | None = None, set_id: str = "", part: str = "all"
 ) -> str:
     """part="forecast": 候補だけ（予想セットの見出し付き）/ "results": 前営業日の結果・成績・履歴だけ / "all": 履歴の日別表示。"""
+    prev_rows = max(
+        len(parsed.buy_previous.items) if parsed.buy_previous else 0,
+        len(parsed.sell_previous.items) if parsed.has_sell_section and parsed.sell_previous else 0,
+    )
     sections = _side_section(
         "買い候補", "buy", parsed.buy_stats_lines, parsed.buy_candidates, parsed.buy_unfilled, latest, parsed.buy_missed,
-        parsed.buy_previous, part,
+        parsed.buy_previous, part, prev_rows,
     )
     nav = ""
     if parsed.has_sell_section:
         sections += _side_section(
             "売り候補", "sell", parsed.sell_stats_lines, parsed.sell_candidates, parsed.sell_unfilled, latest, parsed.sell_missed,
-            parsed.sell_previous, part,
+            parsed.sell_previous, part, prev_rows,
         )
         if latest and part != "results":
             nav = (
